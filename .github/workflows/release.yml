@@ -27,36 +27,41 @@ jobs:
 
   build:
     needs: check
-    name: build ${{ matrix.target }}
+    name: build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-darwin,      os: macos-latest }
-          - { target: x86_64-apple-darwin,       os: macos-latest }
-          - { target: x86_64-unknown-linux-gnu,  os: ubuntu-latest }
-          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          # Both macOS targets build on one runner: macOS runners are the
+          # scarce ones, and Rosetta runs the x86_64 binary for the smoke test.
+          - { name: macos,       os: macos-latest,     targets: aarch64-apple-darwin x86_64-apple-darwin }
+          - { name: linux-x64,   os: ubuntu-latest,    targets: x86_64-unknown-linux-gnu }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, targets: aarch64-unknown-linux-gnu }
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Package
+          targets: ${{ matrix.targets }}
+      - name: Build and package
+        env:
+          TARGETS: ${{ matrix.targets }}
         run: |
           set -eu
-          staging="$BIN-${{ matrix.target }}"
-          mkdir "$staging"
-          cp "target/${{ matrix.target }}/release/$BIN" "$staging/"
-          cp README.md LICENSE "$staging/"
-          tar czf "$staging.tar.gz" "$staging"
-          "./$staging/$BIN" --version
-          "./$staging/$BIN" claude-gate --help >/dev/null
+          for target in $TARGETS; do
+            cargo build --release --locked --target "$target"
+            staging="$BIN-$target"
+            mkdir "$staging"
+            cp "target/$target/release/$BIN" "$staging/"
+            cp README.md LICENSE "$staging/"
+            tar czf "$staging.tar.gz" "$staging"
+            "./$staging/$BIN" --version
+            "./$staging/$BIN" claude-gate --help >/dev/null
+          done
       - uses: actions/upload-artifact@v5
         with:
-          name: ${{ env.BIN }}-${{ matrix.target }}
-          path: ${{ env.BIN }}-${{ matrix.target }}.tar.gz
+          name: ${{ env.BIN }}-${{ matrix.name }}
+          path: ${{ env.BIN }}-*.tar.gz
           if-no-files-found: error
 
   release:
