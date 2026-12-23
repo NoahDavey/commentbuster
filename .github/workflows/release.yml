@@ -33,9 +33,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Both macOS targets build on one runner: macOS runners are the
-          # scarce ones, and Rosetta runs the x86_64 binary for the smoke test.
-          - { name: macos,       os: macos-latest,     targets: aarch64-apple-darwin x86_64-apple-darwin }
+          # Both macOS targets build on one Intel runner: in December 2026
+          # arm64 macOS jobs sat unassigned until GitHub cancelled them. The
+          # arm64 binary cannot run there, so CI does not smoke-test it.
+          - { name: macos,       os: macos-15-intel,   targets: aarch64-apple-darwin x86_64-apple-darwin }
           - { name: linux-x64,   os: ubuntu-latest,    targets: x86_64-unknown-linux-gnu }
           - { name: linux-arm64, os: ubuntu-24.04-arm, targets: aarch64-unknown-linux-gnu }
     steps:
@@ -48,6 +49,7 @@ jobs:
           TARGETS: ${{ matrix.targets }}
         run: |
           set -eu
+          host=$(rustc -vV | sed -n 's/^host: //p')
           for target in $TARGETS; do
             cargo build --release --locked --target "$target"
             staging="$BIN-$target"
@@ -55,8 +57,12 @@ jobs:
             cp "target/$target/release/$BIN" "$staging/"
             cp README.md LICENSE "$staging/"
             tar czf "$staging.tar.gz" "$staging"
-            "./$staging/$BIN" --version
-            "./$staging/$BIN" claude-gate --help >/dev/null
+            if [ "$target" = "$host" ]; then
+              "./$staging/$BIN" --version
+              "./$staging/$BIN" claude-gate --help >/dev/null
+            else
+              echo "$target does not run on $host; not smoke-tested"
+            fi
           done
       - uses: actions/upload-artifact@v5
         with:
